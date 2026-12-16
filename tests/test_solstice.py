@@ -384,3 +384,36 @@ def test_oof_disjoint_half_split_issue1_null_calibration_and_const_r_noise():
     X_c[:, 2] += 1.5 * X_c[:, 1] * u_true
     tab_c = m.find_signaling(X_c, [(0, 1, [2])], prior_free=False).table
     assert float(tab_c.loc[0, "w_het"]) < 0.05 and float(tab_c.loc[0, "p_val"]) < 1e-4
+
+
+def test_tilted_coplanar_3d_section_projects_isometrically_to_2d():
+    """A rotated coplanar 3D tissue slice collapses isometrically to 2D instead of zeroing G0."""
+    from solstice.geometry import SpatialComplex
+    from solstice.svg import find_svgs
+
+    rng = np.random.default_rng(0)
+    xy = _jittered_grid(30, 30, 10.0, rng)
+    X = rng.normal(0.0, 1.0, size=(len(xy), 30)).astype(np.float64)
+    theta = np.deg2rad(30.0)
+    rot = np.array(
+        [[1.0, 0.0, 0.0], [0.0, np.cos(theta), -np.sin(theta)], [0.0, np.sin(theta), np.cos(theta)]],
+        dtype=np.float64,
+    )
+    coords_tilted = np.column_stack([xy, np.full(len(xy), 5.0)]) @ rot.T
+
+    dec_2d = SpatialComplex(xy, device="cpu", seed=0)
+    dec_tilted = SpatialComplex(coords_tilted, device="cpu", seed=0)
+    assert dec_tilted.ndim == 2
+    assert dec_tilted.G0.nnz == dec_2d.G0.nnz and dec_tilted.G0.nnz > 0
+    g0_diff = dec_tilted.G0 - dec_2d.G0
+    assert (0.0 if g0_diff.nnz == 0 else float(np.abs(g0_diff.data).max())) < 1e-10
+    assert np.allclose(dec_tilted.star0, dec_2d.star0, rtol=1e-10, atol=1e-10)
+    assert np.isclose(dec_tilted.h0, dec_2d.h0, rtol=1e-10)
+
+    tab_tilted = find_svgs(dec_tilted, X, seed=0).table
+    assert int((tab_tilted["q_val"] < 0.05).sum()) == 0
+
+    # Genuine 3D point clouds stay 3D
+    coords_3d = rng.uniform(0.0, 100.0, size=(200, 3))
+    dec_3d = SpatialComplex(coords_3d, device="cpu", seed=0)
+    assert dec_3d.ndim == 3 and dec_3d.G0.nnz > 0

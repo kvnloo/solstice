@@ -340,11 +340,16 @@ class SpatialComplex:
         if not np.all(np.isfinite(raw_c)):
             raise ValueError("coords contains NaN or Inf values.")
 
-        # Dimensionless relative flat-3D guard: collapse near-coplanar z slices cleanly to 2D
+        # Dimensionless relative flat-3D guard: collapse near-coplanar slices (axis-aligned or tilted) to 2D
         if raw_c.shape[1] == 3:
             xy_scale = max(float(np.std(raw_c[:, 0])), float(np.std(raw_c[:, 1])), 1e-12)
             if float(np.std(raw_c[:, 2])) <= 1e-6 * xy_scale:
                 raw_c = raw_c[:, :2]
+            else:
+                c0 = raw_c - raw_c.mean(axis=0, keepdims=True)
+                _, s_val, vt = np.linalg.svd(c0, full_matrices=False)
+                if s_val[0] > 0.0 and s_val[2] <= 1e-6 * s_val[0]:
+                    raw_c = c0 @ vt[:2].T
 
         self.coords = raw_c
         self.N, self.ndim = self.coords.shape
