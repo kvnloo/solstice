@@ -417,3 +417,40 @@ def test_tilted_coplanar_3d_section_projects_isometrically_to_2d():
     coords_3d = rng.uniform(0.0, 100.0, size=(200, 3))
     dec_3d = SpatialComplex(coords_3d, device="cpu", seed=0)
     assert dec_3d.ndim == 3 and dec_3d.G0.nnz > 0
+
+
+def test_find_signaling_handles_categorical_float_and_negative_domains():
+    """String Categorical (e.g. adata.obs[solstice_domain]), float, and -1 domain labels must work without aliasing."""
+    import pandas as pd
+    from solstice.ccc import find_signaling
+    from solstice.geometry import SpatialComplex
+
+    rng = np.random.default_rng(0)
+    xy = _jittered_grid(30, 30, 10.0, rng)
+    X = rng.normal(0.0, 1.0, size=(len(xy), 12))
+    dec = SpatialComplex(xy, device="cpu", seed=0)
+    dom_int = np.digitize(xy[:, 0], [100.0, 200.0])
+    pairs = [(0, 1, [2, 3]), (4, 5, [6]), (7, 8, [9, 10])]
+
+    t_int = find_signaling(dec, X, dom_int, pairs, include_nonlinear=False, seed=0).table["t_stat"].to_numpy()
+    t_cat = find_signaling(
+        dec, X, pd.Series(pd.Categorical(dom_int.astype(str))), pairs, include_nonlinear=False, seed=0
+    ).table["t_stat"].to_numpy()
+    t_flt = find_signaling(dec, X, dom_int.astype(float), pairs, include_nonlinear=False, seed=0).table["t_stat"].to_numpy()
+    assert np.allclose(t_cat, t_int, rtol=1e-12, atol=1e-12)
+    assert np.allclose(t_flt, t_int, rtol=1e-12, atol=1e-12)
+
+    # -1 unassigned labels must form their own confounder level, never alias the last domain (2).
+    unassigned = rng.random(len(xy)) < 0.1
+    dom_neg = dom_int.copy()
+    dom_neg[unassigned] = -1
+    dom_own = dom_int.copy()
+    dom_own[unassigned] = 3
+    dom_merged = dom_int.copy()
+    dom_merged[unassigned] = 2
+
+    t_neg = find_signaling(dec, X, dom_neg, pairs, include_nonlinear=False, seed=0).table["t_stat"].to_numpy()
+    t_own = find_signaling(dec, X, dom_own, pairs, include_nonlinear=False, seed=0).table["t_stat"].to_numpy()
+    t_merged = find_signaling(dec, X, dom_merged, pairs, include_nonlinear=False, seed=0).table["t_stat"].to_numpy()
+    assert np.allclose(t_neg, t_own, rtol=1e-12, atol=1e-12)
+    assert not np.allclose(t_neg, t_merged, rtol=1e-4, atol=1e-4)

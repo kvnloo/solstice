@@ -264,8 +264,15 @@ def find_signaling(
     n_folds = 3
     fold_ids = np.random.default_rng(seed + 42).integers(0, n_folds, size=N)
 
-    K_dom = int(np.max(domains)) + 1
-    D_oh = np.eye(K_dom, dtype=np.float64)[domains]
+    dom_arr = np.asarray(domains)
+    if dom_arr.ndim != 1 or len(dom_arr) != N:
+        raise ValueError(f"domains must be 1D with length {N}, got shape {dom_arr.shape}.")
+    _, dom_codes = np.unique(
+        dom_arr.astype(str) if dom_arr.dtype.kind in ("O", "U", "S") else dom_arr,
+        return_inverse=True,
+    )
+    K_dom = int(dom_codes.max()) + 1
+    D_oh = np.eye(K_dom, dtype=np.float64)[dom_codes]
     poly = _spatial_poly_basis(dec.coords)
     dens_basis = multiscale_density_basis(dec.coords, dec)
     dens_lin = dens_basis[:, : min(5, dens_basis.shape[1])]
