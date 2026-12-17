@@ -569,6 +569,7 @@ class DomainModel:
         domains = np.argmax(prob_sm, axis=1).astype(np.int64)
 
         self.mu = mu
+        self.per_sample_centered = dec.n_samples > 1
         self.keep_sp = keep_sp
         self.w_g = w_g
         self.V_r = V_r
@@ -600,9 +601,23 @@ class DomainModel:
             lam_ratio=lam_ratio,
         )
 
-    def _project_expression_only(self, X_new: np.ndarray | sp.spmatrix) -> np.ndarray:
+    def _project_expression_only(
+        self, X_new: np.ndarray | sp.spmatrix, dec_new: SpatialComplex | None = None
+    ) -> np.ndarray:
         mu_k = self.mu[self.keep_sp]
         w_k = self.w_g[self.keep_sp]
+        if getattr(self, "per_sample_centered", False) and dec_new is not None:
+            WV = w_k[:, None] * self.V_r
+            if sp.issparse(X_new):
+                Xk = X_new.tocsc()[:, self.keep_sp]
+                proj = np.asarray(Xk @ WV, dtype=np.float64)
+            else:
+                Xk = np.asarray(X_new, dtype=np.float64)[:, self.keep_sp]
+                proj = Xk @ WV
+            # Mirror fit(): multi-sample models are learned on per-sample-centered expression.
+            for idx_s in dec_new.sample_indices:
+                proj[idx_s] -= proj[idx_s].mean(axis=0, keepdims=True)
+            return proj / self.z_rms
         if sp.issparse(X_new):
             Xk = X_new.tocsc()[:, self.keep_sp]
             WV = w_k[:, None] * self.V_r
@@ -618,7 +633,7 @@ class DomainModel:
             raise ValueError(f"X_new has {X_new.shape[1]} genes, expected {len(self.mu)} from fit().")
 
         N_new = X_new.shape[0]
-        Z_lin = self._project_expression_only(X_new)
+        Z_lin = self._project_expression_only(X_new, dec_new)
         phi_new = (transform_kme_rff(Z_lin, self.rff) - self.phi_mean[None, :]) / self.phi_rms
         M_lift = np.hstack([Z_lin, self.kme_w * phi_new])
 

@@ -682,3 +682,35 @@ def test_v060_oof_smoothness_is_gene_column_order_invariant():
     ell_a, h2_a = eng.estimate_pool_smoothness(np.hstack([wh, sm]))
     ell_b, h2_b = eng.estimate_pool_smoothness(np.hstack([sm, wh]))
     assert abs(ell_a - ell_b) < 1e-9 and abs(h2_a - h2_b) < 1e-9
+
+
+def test_multi_sample_domain_transform_matches_fit_under_batch_shift():
+    """Verify multi-sample DomainModel.transform() applies per-sample centering like fit()."""
+    rng = np.random.default_rng(3)
+    gx, gy = np.meshgrid(np.arange(40) * 10.0, np.arange(40) * 10.0)
+    c0 = np.column_stack([gx.ravel(), gy.ravel()])
+    coords = np.vstack([c0, c0])
+    samples = np.array(["s0"] * len(c0) + ["s1"] * len(c0))
+    dom_true = np.concatenate([(c0[:, 0] > 195.0).astype(int), (c0[:, 0] > 195.0).astype(int)])
+
+    X = rng.normal(0.0, 0.5, size=(len(coords), 40))
+    X[dom_true == 0, :10] += 1.5
+    X[dom_true == 1, 10:20] += 1.5
+    X[len(c0):, :10] += 3.0
+    X[len(c0):, 10:20] -= 3.0
+
+    model = SOLSTICE(device="cpu", seed=0)
+    res_fit = model.fit(X, coords, n_domains=2, samples=samples)
+    assert adjusted_rand_score(dom_true, res_fit.domains) > 0.95
+
+    res_dense = model.transform(X, coords, samples_new=samples)
+    assert np.mean(res_fit.domains == res_dense.domains) == 1.0
+    assert np.allclose(res_fit.embedding_h1, res_dense.embedding_h1, atol=1e-12)
+
+    res_csr = model.transform(sp.csr_matrix(X), coords, samples_new=samples)
+    assert np.mean(res_fit.domains == res_csr.domains) == 1.0
+    assert np.allclose(res_fit.embedding_h1, res_csr.embedding_h1, atol=1e-12)
+
+    # Projecting a single batch-shifted slide onto the multi-sample model also recovers its domains.
+    res_single = model.transform(X[len(c0):], c0)
+    assert adjusted_rand_score(res_fit.domains[len(c0):], res_single.domains) > 0.99
