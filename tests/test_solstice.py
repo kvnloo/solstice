@@ -685,7 +685,7 @@ def test_v060_oof_smoothness_is_gene_column_order_invariant():
 
 
 def test_multi_sample_domain_transform_matches_fit_under_batch_shift():
-    """Verify multi-sample DomainModel.transform() applies per-sample centering like fit()."""
+    """Verify transform() centers per sample iff samples_new is passed, keeping crops in the reference frame."""
     rng = np.random.default_rng(3)
     gx, gy = np.meshgrid(np.arange(40) * 10.0, np.arange(40) * 10.0)
     c0 = np.column_stack([gx.ravel(), gy.ravel()])
@@ -703,6 +703,7 @@ def test_multi_sample_domain_transform_matches_fit_under_batch_shift():
     res_fit = model.fit(X, coords, n_domains=2, samples=samples)
     assert adjusted_rand_score(dom_true, res_fit.domains) > 0.95
 
+    # 1. Multi-sample round-trip (dense and CSR) with samples_new passed.
     res_dense = model.transform(X, coords, samples_new=samples)
     assert np.mean(res_fit.domains == res_dense.domains) == 1.0
     assert np.allclose(res_fit.embedding_h1, res_dense.embedding_h1, atol=1e-12)
@@ -711,6 +712,20 @@ def test_multi_sample_domain_transform_matches_fit_under_batch_shift():
     assert np.mean(res_fit.domains == res_csr.domains) == 1.0
     assert np.allclose(res_fit.embedding_h1, res_csr.embedding_h1, atol=1e-12)
 
-    # Projecting a single batch-shifted slide onto the multi-sample model also recovers its domains.
-    res_single = model.transform(X[len(c0):], c0)
+    # 2. Single batch-shifted slide with samples_new explicitly opts into centering.
+    res_single = model.transform(X[len(c0):], c0, samples_new=np.full(len(c0), "s1"))
     assert adjusted_rand_score(res_fit.domains[len(c0):], res_single.domains) > 0.99
+
+    # 3. Single-domain crop in the reference frame with samples_new=None is not re-centered/shattered.
+    crop_idx = np.where(c0[:, 0] < 100.0)[0]
+    X_crop_ref = X[crop_idx].copy()
+    X_crop_ref[:, :10] += 1.5
+    X_crop_ref[:, 10:20] -= 1.5
+    res_crop = model.transform(X_crop_ref, c0[crop_idx])
+    assert np.mean(res_crop.domains == res_fit.domains[crop_idx]) > 0.98
+
+    # 4. Single-slide model projecting a batch-shifted query slide with samples_new.
+    m_one = SOLSTICE(device="cpu", seed=0)
+    r_one = m_one.fit(X[:len(c0)], c0, n_domains=2)
+    r_one_shifted = m_one.transform(X[len(c0):], c0, samples_new=np.full(len(c0), "s1"))
+    assert adjusted_rand_score(r_one.domains, r_one_shifted.domains) > 0.99

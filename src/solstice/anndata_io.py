@@ -85,7 +85,7 @@ class SOLSTICE:
             SpatialComplex(c_arr, device=self.device, operator=self.operator, samples=samples_new, seed=self.seed)
             if len(c_arr) >= min_pts else None
         )
-        return self.domain_model_.transform(dec_new, X_new)
+        return self.domain_model_.transform(dec_new, X_new, center_samples=samples_new is not None)
 
     def find_svgs(
         self,
