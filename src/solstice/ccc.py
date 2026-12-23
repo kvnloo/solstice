@@ -1922,8 +1922,11 @@ def find_signaling(
             use_oof_prog = False
         else:
             a_l = s_ybuf * V_ybuf[li]
-            a_r = s_ybuf * V_ybuf[ri]
-            G_el = np.diag(s_ybuf ** 2) - np.outer(a_l, a_l) - np.outer(a_r, a_r)
+            if li == ri:
+                G_el = np.diag(s_ybuf ** 2) - np.outer(a_l, a_l)
+            else:
+                a_r = s_ybuf * V_ybuf[ri]
+                G_el = np.diag(s_ybuf ** 2) - np.outer(a_l, a_l) - np.outer(a_r, a_r)
             ev_el, ew_el = np.linalg.eigh(G_el)
             ord_el = np.argsort(ev_el)[::-1][:k_pc]
             T_mat_raw = U_ybuf @ (ew_el[:, ord_el] * np.sqrt(np.maximum(ev_el[ord_el], 0.0))[None, :])
@@ -1988,9 +1991,12 @@ def find_signaling(
                 U_lo_f, d_cache = u_lo_cache[ri]
                 if (ri, li) not in u_lo_lr_cache:
                     u_lo_lr_cache[(ri, li)], _ = _cross_fitted_nw(dec, X_std_LR[:, lr2st[li]], w_lo_r, float(slam), fold_ids, n_folds=n_folds, is_contact=is_c, tol=tol_nw, den_cache=d_cache)
-                if (ri, ri) not in u_lo_lr_cache:
-                    u_lo_lr_cache[(ri, ri)], _ = _cross_fitted_nw(dec, X_std_LR[:, lr2st[ri]], w_lo_r, float(slam), fold_ids, n_folds=n_folds, is_contact=is_c, tol=tol_nw, den_cache=d_cache)
-                U_nbr = U_lo_f - np.outer(u_lo_lr_cache[(ri, li)], V_st[li]) - np.outer(u_lo_lr_cache[(ri, ri)], V_st[ri])
+                if li == ri:
+                    U_nbr = U_lo_f - np.outer(u_lo_lr_cache[(ri, li)], V_st[li])
+                else:
+                    if (ri, ri) not in u_lo_lr_cache:
+                        u_lo_lr_cache[(ri, ri)], _ = _cross_fitted_nw(dec, X_std_LR[:, lr2st[ri]], w_lo_r, float(slam), fold_ids, n_folds=n_folds, is_contact=is_c, tol=tol_nw, den_cache=d_cache)
+                    U_nbr = U_lo_f - np.outer(u_lo_lr_cache[(ri, li)], V_st[li]) - np.outer(u_lo_lr_cache[(ri, ri)], V_st[ri])
                 W_t_full = np.hstack([W_t_base, U_nbr])
             else:
                 U_nbr = None
